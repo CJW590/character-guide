@@ -1,0 +1,508 @@
+/* =========================================================================
+ * PVE 角色图鉴
+ * 纯原生 JS，无框架。角色数据集中在此，换图只需改路径。
+ * ========================================================================= */
+
+const CHARACTERS = [
+  {
+    id: 'erin',
+    name: '烈焰剑士 · 艾琳',
+    role: '近战输出 · 火属性',
+    element: '火',
+    avatar: 'images/avatar1.jpg',
+    detail: 'images/detail1.jpg',
+    c1: '#ff7a4d',
+    c2: '#8c1d14'
+  },
+  {
+    id: 'nyx',
+    name: '霜语法师 · 妮克斯',
+    role: '远程法术 · 冰属性',
+    element: '冰',
+    avatar: 'images/avatar2.jpg',
+    detail: 'images/detail2.jpg',
+    c1: '#5aa9ff',
+    c2: '#10305e'
+  },
+  {
+    id: 'gaia',
+    name: '磐岩守卫 · 盖娅',
+    role: '团队守护 · 土属性',
+    element: '土',
+    avatar: 'images/avatar3.jpg',
+    detail: 'images/detail3.jpg',
+    c1: '#7fd98a',
+    c2: '#1c5233'
+  }
+];
+
+/* ---------------------------- DOM ---------------------------- */
+const grid = document.getElementById('characterGrid');
+const emptyState = document.getElementById('emptyState');
+const footCount = document.getElementById('footCount');
+
+const modal = document.getElementById('modal');
+const modalTitle = document.getElementById('modalTitle');
+const modalRole = document.getElementById('modalRole');
+const modalImage = document.getElementById('modalImage');
+const modalClose = document.getElementById('modalClose');
+const viewer = document.getElementById('viewer');
+const stage = document.getElementById('stage');
+const viewerHint = document.getElementById('viewerHint');
+
+/* ------------------------- 占位图兜底 ------------------------- */
+/** 图片加载失败时，生成一个同色系的 SVG 占位图，保证交互不被破坏。 */
+function placeholder(char, w, h, label) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
+    <defs>
+      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="${char.c1}"/>
+        <stop offset="1" stop-color="${char.c2}"/>
+      </linearGradient>
+    </defs>
+    <rect width="100%" height="100%" fill="url(#g)"/>
+    <text x="50%" y="50%" fill="rgba(255,255,255,.85)" font-size="${Math.round(Math.min(w, h) * 0.12)}"
+          font-family="PingFang SC, Microsoft YaHei, sans-serif" font-weight="700"
+          text-anchor="middle" dominant-baseline="middle">${label}</text>
+  </svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+/* --------------------------- 渲染卡片 --------------------------- */
+function renderCards(list) {
+  grid.innerHTML = '';
+
+  if (!list.length) {
+    emptyState.hidden = false;
+    footCount.textContent = '0 位角色';
+    return;
+  }
+  emptyState.hidden = true;
+  footCount.textContent = `${list.length} 位角色`;
+
+  const frag = document.createDocumentFragment();
+
+  list.forEach((char) => {
+    const li = document.createElement('li');
+    li.className = 'card';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'card__btn';
+    btn.dataset.id = char.id;
+    btn.style.setProperty('--c1', char.c1);
+    btn.style.setProperty('--c2', char.c2);
+    btn.setAttribute('aria-label', `查看 ${char.name} 的详情`);
+
+    const media = document.createElement('span');
+    media.className = 'card__media';
+
+    const initial = document.createElement('span');
+    initial.className = 'card__initial';
+    initial.textContent = char.element;
+    initial.setAttribute('aria-hidden', 'true');
+
+    const img = document.createElement('img');
+    img.className = 'card__img';
+    img.src = char.avatar;
+    img.alt = char.name;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.draggable = false;
+
+    img.addEventListener('load', () => {
+      img.classList.add('is-ready');
+      initial.classList.add('is-hidden');
+    });
+    img.addEventListener('error', () => {
+      img.src = placeholder(char, 400, 400, char.element);
+      img.classList.add('is-ready');
+      initial.classList.add('is-hidden');
+    });
+
+    const tag = document.createElement('span');
+    tag.className = 'card__tag';
+    tag.textContent = char.element;
+    tag.style.setProperty('--tag', char.c1);
+
+    media.append(initial, img, tag);
+
+    const meta = document.createElement('span');
+    meta.className = 'card__meta';
+
+    const name = document.createElement('span');
+    name.className = 'card__name';
+    name.textContent = char.name;
+
+    const role = document.createElement('span');
+    role.className = 'card__role';
+    role.textContent = char.role;
+
+    meta.append(name, role);
+    btn.append(media, meta);
+    li.append(btn);
+    frag.append(li);
+  });
+
+  grid.append(frag);
+}
+
+/* =========================================================================
+ * 详情查看器：单指拖动 / 双击放大 / 双指缩放 / 滚轮缩放
+ * 用 translate3d + scale 自行做变换，便于同时控制「长图纵向浏览」和「放大后自由平移」。
+ * ========================================================================= */
+const MIN_SCALE = 1;
+const MAX_SCALE = 5;
+
+const view = {
+  baseW: 0,      // 图片在 scale = 1 时的布局宽度
+  baseH: 0,      // 图片在 scale = 1 时的布局高度
+  scale: 1,
+  x: 0,
+  y: 0,
+  ready: false
+};
+
+const pointers = new Map();
+let gesture = null;      // 双指手势的起始快照
+let lastTap = { t: 0, x: 0, y: 0 };
+let moved = false;
+let activeChar = null;
+
+function applyTransform() {
+  stage.style.transform =
+    `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`;
+}
+
+/** 边界约束：图比容器小时居中，比容器大时不许拖出空白。 */
+function clampView() {
+  const vw = viewer.clientWidth;
+  const vh = viewer.clientHeight;
+  const w = view.baseW * view.scale;
+  const h = view.baseH * view.scale;
+
+  if (w <= vw) {
+    view.x = (vw - w) / 2;
+  } else {
+    view.x = Math.min(0, Math.max(vw - w, view.x));
+  }
+
+  if (h <= vh) {
+    view.y = (vh - h) / 2;
+  } else {
+    view.y = Math.min(0, Math.max(vh - h, view.y));
+  }
+}
+
+function layoutImage() {
+  const vw = viewer.clientWidth;
+  const vh = viewer.clientHeight;
+  const iw = modalImage.naturalWidth;
+  const ih = modalImage.naturalHeight;
+  if (!vw || !vh || !iw || !ih) return;
+
+  // 宽度由 CSS 撑满容器，这里只读取布局尺寸并推算等比例高度，
+  // 避免依赖图片 onload 与首帧渲染的先后顺序。
+  view.baseW = modalImage.offsetWidth || vw;
+  view.baseH = view.baseW * (ih / iw);
+
+  view.ready = true;
+  clampView();
+  applyTransform();
+}
+
+function resetView() {
+  view.scale = 1;
+  view.x = 0;
+  view.y = 0;
+  layoutImage();
+}
+
+/** 以容器坐标 (px, py) 为锚点缩放到 target。 */
+function zoomAt(px, py, target) {
+  const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, target));
+  if (next === view.scale) return;
+
+  const cx = (px - view.x) / view.scale;
+  const cy = (py - view.y) / view.scale;
+
+  view.scale = next;
+  view.x = px - cx * next;
+  view.y = py - cy * next;
+
+  clampView();
+  applyTransform();
+  hideHint();
+}
+
+function hideHint() {
+  if (viewerHint) viewerHint.classList.add('is-gone');
+}
+
+function localPoint(ev) {
+  const r = viewer.getBoundingClientRect();
+  return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+}
+
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function midpoint(a, b) {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+/* ---------------------------- 指针事件 ---------------------------- */
+viewer.addEventListener('pointerdown', (ev) => {
+  // 图片已就绪但布局没跑（例如 load 事件被跳过）：这里补一次，避免查看器“卡死”
+  if (!view.ready && modalImage.complete && modalImage.naturalWidth) {
+    layoutImage();
+  }
+  if (!view.ready) return;
+  // 某些环境（合成事件、指针已被释放）会抛错，不能让它中断整个手势流程
+  try {
+    viewer.setPointerCapture(ev.pointerId);
+  } catch (_) { /* ignore */ }
+  pointers.set(ev.pointerId, localPoint(ev));
+  moved = false;
+  viewer.classList.add('is-dragging');
+
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    gesture = {
+      scale: view.scale,
+      x: view.x,
+      y: view.y,
+      dist: distance(a, b) || 1,
+      mid: midpoint(a, b)
+    };
+  }
+  hideHint();
+});
+
+viewer.addEventListener('pointermove', (ev) => {
+  if (!view.ready || !pointers.has(ev.pointerId)) return;
+  const prev = pointers.get(ev.pointerId);
+  const now = localPoint(ev);
+  pointers.set(ev.pointerId, now);
+
+  if (pointers.size >= 2 && gesture) {
+    const [a, b] = [...pointers.values()];
+    const mid = midpoint(a, b);
+    const nextScale = Math.min(
+      MAX_SCALE,
+      Math.max(MIN_SCALE, gesture.scale * (distance(a, b) / gesture.dist))
+    );
+    const ratio = nextScale / gesture.scale;
+
+    view.scale = nextScale;
+    view.x = mid.x - (gesture.mid.x - gesture.x) * ratio;
+    view.y = mid.y - (gesture.mid.y - gesture.y) * ratio;
+
+    clampView();
+    applyTransform();
+    moved = true;
+    return;
+  }
+
+  // 单指：拖动（未放大时即为长图上下滚动）
+  const dx = now.x - prev.x;
+  const dy = now.y - prev.y;
+  if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
+
+  view.x += dx;
+  view.y += dy;
+  clampView();
+  applyTransform();
+});
+
+function endPointer(ev) {
+  if (!pointers.has(ev.pointerId)) return;
+  const point = pointers.get(ev.pointerId);
+  pointers.delete(ev.pointerId);
+
+  if (pointers.size < 2) gesture = null;
+  if (pointers.size === 0) viewer.classList.remove('is-dragging');
+
+  // 双击 / 双指轻点：在 1x 与 2.5x 之间切换
+  if (ev.type === 'pointerup' && !moved) {
+    const now = performance.now();
+    const isDouble = now - lastTap.t < 320 &&
+                     Math.hypot(point.x - lastTap.x, point.y - lastTap.y) < 30;
+
+    if (isDouble) {
+      lastTap.t = 0;
+      if (view.scale > 1.05) {
+        view.scale = 1;
+        view.x = 0;
+        view.y = 0;
+        clampView();
+        applyTransform();
+      } else {
+        zoomAt(point.x, point.y, 2.5);
+      }
+    } else {
+      lastTap = { t: now, x: point.x, y: point.y };
+    }
+  }
+}
+
+viewer.addEventListener('pointerup', endPointer);
+viewer.addEventListener('pointercancel', endPointer);
+
+/* 滚轮缩放（桌面端） */
+viewer.addEventListener('wheel', (ev) => {
+  if (!view.ready) return;
+  ev.preventDefault();
+  const p = localPoint(ev);
+  const factor = Math.exp(-ev.deltaY * 0.0016);
+  zoomAt(p.x, p.y, view.scale * factor);
+}, { passive: false });
+
+/* iOS Safari：阻止页面级双指缩放抢走手势 */
+const blockGesture = (e) => e.preventDefault();
+document.addEventListener('gesturestart', blockGesture, { passive: false });
+
+/* ------------------------------ 开关弹窗 ------------------------------ */
+let lastFocused = null;
+
+function openModal(char) {
+  activeChar = char;
+  lastFocused = document.activeElement;
+
+  modalTitle.textContent = char.name;
+  modalRole.textContent = char.role;
+
+  view.scale = 1;
+  view.x = 0;
+  view.y = 0;
+  view.ready = false;
+
+  modalImage.alt = char.name;
+  modalImage.style.width = '';
+  modalImage.style.height = '';
+  modalImage.onerror = () => {
+    modalImage.onerror = null;
+    modalImage.src = placeholder(char, 900, 2600, char.name);
+  };
+  modalImage.onload = () => {
+    // 直接同步布局：尺寸由 CSS 决定，无需等待下一帧；
+    // 依赖 rAF 会在无绘制的环境里丢帧，导致查看器永久不可交互。
+    layoutImage();
+  };
+  modalImage.src = char.detail;
+
+  // 缓存命中时 onload 可能已经错过
+  if (modalImage.complete && modalImage.naturalWidth) {
+    layoutImage();
+  }
+
+  modal.hidden = false;
+  document.body.classList.add('is-locked');
+  viewerHint.classList.remove('is-gone');
+
+  // 地址栏带上角色 id，便于分享 / 刷新后复现
+  try {
+    history.replaceState(null, '', '#' + char.id);
+  } catch (_) { /* file:// 下个别浏览器会拒绝，忽略即可 */ }
+
+  // 入场后把焦点移入对话框（Tab 可到关闭按钮，Esc 随时可用）
+  requestAnimationFrame(() => {
+    const frame = document.getElementById('modalFrame');
+    if (frame) frame.focus({ preventScroll: true });
+  });
+}
+
+function closeModal() {
+  if (modal.hidden) return;
+
+  modal.hidden = true;
+  document.body.classList.remove('is-locked');
+
+  view.scale = 1;
+  view.x = 0;
+  view.y = 0;
+  view.ready = false;
+
+  modalImage.removeAttribute('src');
+  modalImage.onload = null;
+  modalImage.onerror = null;
+  activeChar = null;
+
+  if (lastFocused && typeof lastFocused.focus === 'function') {
+    lastFocused.focus({ preventScroll: true });
+  }
+
+  try {
+    history.replaceState(null, '', location.pathname + location.search);
+  } catch (_) { /* ignore */ }
+}
+
+/* 卡片点击（事件委托） */
+grid.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('.card__btn');
+  if (!btn) return;
+  const char = CHARACTERS.find((c) => c.id === btn.dataset.id);
+  if (char) openModal(char);
+});
+
+modalClose.addEventListener('click', closeModal);
+
+/* 点击遮罩层关闭 */
+modal.querySelectorAll('[data-close]').forEach((el) => {
+  el.addEventListener('click', closeModal);
+});
+
+/* 点击图片以外的空白区域也关闭（移动端没有可见遮罩，用这个兜底） */
+viewer.addEventListener('click', (ev) => {
+  if (!view.ready || moved) return;
+  if (ev.target === modalImage) return;
+
+  const p = localPoint(ev);
+  const w = view.baseW * view.scale;
+  const h = view.baseH * view.scale;
+  const inside = p.x >= view.x && p.x <= view.x + w &&
+                 p.y >= view.y && p.y <= view.y + h;
+
+  if (!inside) closeModal();
+});
+
+/* Esc 关闭 */
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && !modal.hidden) {
+    ev.preventDefault();
+    closeModal();
+  }
+});
+
+/* 视口变化：重排图片并保持缩放比例 */
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+  if (modal.hidden) return;
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!view.ready) return;
+    const ratio = view.scale;
+    layoutImage();
+    view.scale = ratio;
+    clampView();
+    applyTransform();
+  }, 120);
+});
+
+/* ------------------------------ 启动 ------------------------------ */
+renderCards(CHARACTERS);
+
+/** 支持 index.html#erin 这类深链接，直接打开对应角色。 */
+function openFromHash() {
+  const id = decodeURIComponent(location.hash.replace(/^#/, ''));
+  const char = CHARACTERS.find((c) => c.id === id);
+  if (char) {
+    openModal(char);
+  } else if (!modal.hidden) {
+    closeModal();
+  }
+}
+
+window.addEventListener('hashchange', openFromHash);
+openFromHash();

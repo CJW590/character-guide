@@ -1,0 +1,8 @@
+# 本地临时文件
+*.log
+dsh-plugin-install.log
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
