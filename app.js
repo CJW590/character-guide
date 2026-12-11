@@ -6,13 +6,13 @@
 const CHARACTERS = [
   {
     id: 'erin',
-    name: '烈焰剑士 · 艾琳',
-    role: '近战输出 · 火属性',
-    element: '火',
+    name: '控球后卫 · 器材搭配',
+    role: '《篮球少女：飞跃巅峰》· 9 名角色方案',
+    element: '控',
     avatar: 'images/avatar1.jpg',
     detail: 'images/detail1.jpg',
-    c1: '#ff7a4d',
-    c2: '#8c1d14'
+    c1: '#ff8a3d',
+    c2: '#b23a0d'
   },
   {
     id: 'nyx',
