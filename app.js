@@ -43,6 +43,16 @@ const CHARACTERS = [
     detail: 'images/detail4.jpg',
     c1: '#ffa94d',
     c2: '#8a2f08'
+  },
+  {
+    id: 'sg',
+    name: '分卫 · 器材搭配',
+    role: '《篮球少女：飞跃巅峰》· 6 名角色方案',
+    element: '分',
+    avatar: 'images/avatar5.jpg',
+    detail: 'images/detail5.jpg',
+    c1: '#ffb35c',
+    c2: '#83300d'
   }
 ];
 
