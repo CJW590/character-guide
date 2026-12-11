@@ -367,7 +367,8 @@ document.addEventListener('gesturestart', blockGesture, { passive: false });
 /* ------------------------------ 开关弹窗 ------------------------------ */
 let lastFocused = null;
 
-/* 图片格式协商：WebP 通常只有 JPEG 的 1/5 体积，老浏览器自动退回 JPEG */
+/* ---------- 图片格式协商：AVIF > WebP > JPEG ---------- */
+/* AVIF 比 WebP 再小约 35%，但老浏览器不认；用 1x1 探针探测一次即可 */
 const supportsWebp = (() => {
   try {
     const c = document.createElement('canvas');
@@ -379,14 +380,51 @@ const supportsWebp = (() => {
   }
 })();
 
-function webpOf(path) {
-  return path.replace(/\.(jpe?g|png)$/i, '.webp');
+const AVIF_PROBE = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAKW1kYXQSAAoIGAAGiAhoNCAyExlHh4Yhh5555oAAAJBAyRxgimo=';
+
+let preferredFormat = supportsWebp ? 'webp' : 'jpg';
+
+(function detectAvif() {
+  let settled = false;
+  const settle = (ok) => {
+    if (settled) return;
+    settled = true;
+    if (ok) {
+      preferredFormat = 'avif';
+      setTimeout(prefetchDetails, 1200);   // 探测通过后空闲预热
+    }
+  };
+  const probe = new Image();
+  probe.onload = () => settle(probe.width > 0);
+  probe.onerror = () => settle(false);
+  probe.src = AVIF_PROBE;
+  setTimeout(() => settle(false), 1500);   // 兜底，避免探测挂起
+})();
+
+function withFormat(path, fmt) {
+  return path.replace(/\.(jpe?g|png|webp|avif)$/i, '') + '.' + fmt;
 }
 
-/** 按浏览器能力决定优先加载哪个地址 */
-function sourceOf(path) {
-  const alt = webpOf(path);
-  return supportsWebp && alt !== path ? alt : path;
+/** 按支持度给出候选地址：体积最小的在前，加载失败逐级回退 */
+function sourceChain(path) {
+  const all = ['avif', 'webp', 'jpg'];
+  const start = Math.max(0, all.indexOf(preferredFormat));
+  return all
+    .slice(start)
+    .filter((f) => (f === 'webp' ? supportsWebp : true))
+    .map((f) => withFormat(path, f));
+}
+
+/** 空闲时预热所有详情图，点开时常已下载完成；弱网/省流量模式跳过 */
+function prefetchDetails() {
+  const conn = navigator.connection;
+  if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) return;
+  CHARACTERS.forEach((c) => {
+    if (!c.detail) return;
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = sourceChain(c.detail)[0];
+  });
 }
 
 function showLoader() {
@@ -414,20 +452,18 @@ function openModal(char) {
   modalImage.style.height = '';
   modalImage.classList.remove('is-ready');
 
-  const jpegSrc = char.detail;
-  const webpSrc = webpOf(jpegSrc);
-  let usingWebp = supportsWebp && webpSrc !== jpegSrc;
+  const chain = sourceChain(char.detail);
+  let step = 0;
 
   showLoader();
 
   modalImage.onerror = () => {
-    // 第一层兜底：WebP 请求失败（缺失/不支持）就退回 JPEG
-    if (usingWebp) {
-      usingWebp = false;
-      modalImage.src = jpegSrc;
+    // 逐级回退：avif → webp → jpg → 占位图
+    step += 1;
+    if (step < chain.length) {
+      modalImage.src = chain[step];
       return;
     }
-    // 第二层兜底：原图也没有，用占位图，保证交互不中断
     modalImage.onerror = null;
     hideLoader();
     modalImage.src = placeholder(char, 900, 2600, char.name);
@@ -441,7 +477,7 @@ function openModal(char) {
     layoutImage();
   };
 
-  modalImage.src = usingWebp ? webpSrc : jpegSrc;
+  modalImage.src = chain[0];
 
   // 缓存命中时 onload 可能已经错过
   if (modalImage.complete && modalImage.naturalWidth) {
@@ -510,7 +546,7 @@ grid.addEventListener('pointerdown', (ev) => {
   preloaded.add(char.id);
   const probe = new Image();
   probe.decoding = 'async';
-  probe.src = sourceOf(char.detail);
+  probe.src = sourceChain(char.detail)[0];
 });
 
 modalClose.addEventListener('click', closeModal);
