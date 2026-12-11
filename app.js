@@ -15,14 +15,14 @@ const CHARACTERS = [
     c2: '#b23a0d'
   },
   {
-    id: 'nyx',
-    name: '霜语法师 · 妮克斯',
-    role: '远程法术 · 冰属性',
-    element: '冰',
+    id: 'center',
+    name: '中锋 · 器材搭配',
+    role: '《篮球少女：飞跃巅峰》· 8 名角色方案',
+    element: '中',
     avatar: 'images/avatar2.jpg',
     detail: 'images/detail2.jpg',
-    c1: '#5aa9ff',
-    c2: '#10305e'
+    c1: '#ff9a4a',
+    c2: '#a8350c'
   },
   {
     id: 'gaia',
