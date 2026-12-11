@@ -25,14 +25,14 @@ const CHARACTERS = [
     c2: '#a8350c'
   },
   {
-    id: 'gaia',
-    name: '磐岩守卫 · 盖娅',
-    role: '团队守护 · 土属性',
-    element: '土',
+    id: 'pf',
+    name: '大前 · 器材搭配',
+    role: '《篮球少女：飞跃巅峰》· 7 名角色方案',
+    element: '大',
     avatar: 'images/avatar3.jpg',
     detail: 'images/detail3.jpg',
-    c1: '#7fd98a',
-    c2: '#1c5233'
+    c1: '#ff9f43',
+    c2: '#93330a'
   }
 ];
 
@@ -472,9 +472,17 @@ function openModal(char) {
   modalImage.onload = () => {
     // 直接同步布局：尺寸由 CSS 决定，无需等待下一帧；
     // 依赖 rAF 会在无绘制的环境里丢帧，导致查看器永久不可交互。
-    hideLoader();
-    modalImage.classList.add('is-ready');
-    layoutImage();
+    const reveal = () => {
+      hideLoader();
+      modalImage.classList.add('is-ready');
+      layoutImage();
+    };
+    // decode() 保证首帧就有像素；否则“已加载未解码”会闪一帧空白
+    if (typeof modalImage.decode === 'function') {
+      modalImage.decode().then(reveal, reveal);
+    } else {
+      reveal();
+    }
   };
 
   modalImage.src = chain[0];
