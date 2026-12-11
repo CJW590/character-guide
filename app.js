@@ -53,6 +53,16 @@ const CHARACTERS = [
     detail: 'images/detail5.jpg',
     c1: '#ffb35c',
     c2: '#83300d'
+  },
+  {
+    id: 'snowcup',
+    name: '大雪杯 · 推荐干员',
+    role: '活动攻略 · 阵容思路',
+    element: '雪',
+    avatar: 'images/avatar6.jpg',
+    detail: 'images/detail6.jpg',
+    c1: '#5aa9d6',
+    c2: '#1b4a6b'
   }
 ];
 
