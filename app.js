@@ -63,6 +63,46 @@ const CHARACTERS = [
     detail: 'images/detail6.jpg',
     c1: '#5aa9d6',
     c2: '#1b4a6b'
+  },
+  {
+    id: 'shiya',
+    name: '希雅 · 圣山模拟战',
+    role: '活动推荐 · 装备思路',
+    element: '山',
+    avatar: 'images/avatar7.jpg',
+    detail: 'images/detail7.jpg',
+    c1: '#7b68ee',
+    c2: '#2b1f5c'
+  },
+  {
+    id: 'uegami',
+    name: '野上 · 圣山模拟战',
+    role: '活动推荐 · 装备思路',
+    element: '山',
+    avatar: 'images/avatar8.jpg',
+    detail: 'images/detail8.jpg',
+    c1: '#7b68ee',
+    c2: '#2b1f5c'
+  },
+  {
+    id: 'dewa',
+    name: '出羽 · 圣山模拟战',
+    role: '活动推荐 · 装备思路',
+    element: '山',
+    avatar: 'images/avatar9.jpg',
+    detail: 'images/detail9.jpg',
+    c1: '#7b68ee',
+    c2: '#2b1f5c'
+  },
+  {
+    id: 'shirakami',
+    name: '白神 · 圣山模拟战',
+    role: '活动推荐 · 装备思路',
+    element: '山',
+    avatar: 'images/avatar10.jpg',
+    detail: 'images/detail10.jpg',
+    c1: '#7b68ee',
+    c2: '#2b1f5c'
   }
 ];
 
@@ -421,7 +461,7 @@ let preferredFormat = supportsWebp ? 'webp' : 'jpg';
     settled = true;
     if (ok) {
       preferredFormat = 'avif';
-      setTimeout(prefetchDetails, 1200);   // 探测通过后空闲预热
+      setTimeout(prefetchFirst, 1200);   // 探测通过后只预热首张
     }
   };
   const probe = new Image();
@@ -445,16 +485,16 @@ function sourceChain(path) {
     .map((f) => withFormat(path, f));
 }
 
-/** 空闲时预热所有详情图，点开时常已下载完成；弱网/省流量模式跳过 */
-function prefetchDetails() {
+/** 空闲时只预热第一张卡，避免图鉴变多后首屏被 10 张详情图抢带宽；
+ *  其余卡片在手指按下时预热（见 pointerdown）。弱网/省流量模式跳过。 */
+function prefetchFirst() {
   const conn = navigator.connection;
   if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) return;
-  CHARACTERS.forEach((c) => {
-    if (!c.detail) return;
-    const img = new Image();
-    img.decoding = 'async';
-    img.src = sourceChain(c.detail)[0];
-  });
+  const c = CHARACTERS[0];
+  if (!c || !c.detail) return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = sourceChain(c.detail)[0];
 }
 
 function showLoader() {
