@@ -33,6 +33,16 @@ const CHARACTERS = [
     detail: 'images/detail3.jpg',
     c1: '#ff9f43',
     c2: '#93330a'
+  },
+  {
+    id: 'sf',
+    name: '小前 · 器材搭配',
+    role: '《篮球少女：飞跃巅峰》· 7 名角色方案',
+    element: '小',
+    avatar: 'images/avatar4.jpg',
+    detail: 'images/detail4.jpg',
+    c1: '#ffa94d',
+    c2: '#8a2f08'
   }
 ];
 
