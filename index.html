@@ -49,7 +49,11 @@
 
     <div class="viewer" id="viewer">
       <div class="viewer__stage" id="stage">
-        <img class="viewer__img" id="modalImage" alt="" draggable="false">
+        <img class="viewer__img" id="modalImage" alt="" draggable="false" decoding="async">
+      </div>
+      <div class="viewer__loader" id="viewerLoader" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span class="viewer__loaderText">加载中…</span>
       </div>
       <p class="viewer__hint" id="viewerHint">双指缩放 · 单指拖动 · 双击放大</p>
     </div>

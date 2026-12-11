@@ -49,6 +49,7 @@ const modalClose = document.getElementById('modalClose');
 const viewer = document.getElementById('viewer');
 const stage = document.getElementById('stage');
 const viewerHint = document.getElementById('viewerHint');
+const viewerLoader = document.getElementById('viewerLoader');
 
 /* ------------------------- 占位图兜底 ------------------------- */
 /** 图片加载失败时，生成一个同色系的 SVG 占位图，保证交互不被破坏。 */
@@ -366,6 +367,36 @@ document.addEventListener('gesturestart', blockGesture, { passive: false });
 /* ------------------------------ 开关弹窗 ------------------------------ */
 let lastFocused = null;
 
+/* 图片格式协商：WebP 通常只有 JPEG 的 1/5 体积，老浏览器自动退回 JPEG */
+const supportsWebp = (() => {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 1;
+    c.height = 1;
+    return c.toDataURL('image/webp').indexOf('data:image/webp') === 0;
+  } catch (_) {
+    return false;
+  }
+})();
+
+function webpOf(path) {
+  return path.replace(/\.(jpe?g|png)$/i, '.webp');
+}
+
+/** 按浏览器能力决定优先加载哪个地址 */
+function sourceOf(path) {
+  const alt = webpOf(path);
+  return supportsWebp && alt !== path ? alt : path;
+}
+
+function showLoader() {
+  if (viewerLoader) viewerLoader.hidden = false;
+}
+
+function hideLoader() {
+  if (viewerLoader) viewerLoader.hidden = true;
+}
+
 function openModal(char) {
   activeChar = char;
   lastFocused = document.activeElement;
@@ -381,19 +412,41 @@ function openModal(char) {
   modalImage.alt = char.name;
   modalImage.style.width = '';
   modalImage.style.height = '';
+  modalImage.classList.remove('is-ready');
+
+  const jpegSrc = char.detail;
+  const webpSrc = webpOf(jpegSrc);
+  let usingWebp = supportsWebp && webpSrc !== jpegSrc;
+
+  showLoader();
+
   modalImage.onerror = () => {
+    // 第一层兜底：WebP 请求失败（缺失/不支持）就退回 JPEG
+    if (usingWebp) {
+      usingWebp = false;
+      modalImage.src = jpegSrc;
+      return;
+    }
+    // 第二层兜底：原图也没有，用占位图，保证交互不中断
     modalImage.onerror = null;
+    hideLoader();
     modalImage.src = placeholder(char, 900, 2600, char.name);
   };
+
   modalImage.onload = () => {
     // 直接同步布局：尺寸由 CSS 决定，无需等待下一帧；
     // 依赖 rAF 会在无绘制的环境里丢帧，导致查看器永久不可交互。
+    hideLoader();
+    modalImage.classList.add('is-ready');
     layoutImage();
   };
-  modalImage.src = char.detail;
+
+  modalImage.src = usingWebp ? webpSrc : jpegSrc;
 
   // 缓存命中时 onload 可能已经错过
   if (modalImage.complete && modalImage.naturalWidth) {
+    hideLoader();
+    modalImage.classList.add('is-ready');
     layoutImage();
   }
 
@@ -418,6 +471,7 @@ function closeModal() {
 
   modal.hidden = true;
   document.body.classList.remove('is-locked');
+  hideLoader();
 
   view.scale = 1;
   view.x = 0;
@@ -444,6 +498,19 @@ grid.addEventListener('click', (ev) => {
   if (!btn) return;
   const char = CHARACTERS.find((c) => c.id === btn.dataset.id);
   if (char) openModal(char);
+});
+
+/* 手指刚按下卡片就预热详情图：等 click 触发时通常已在下载甚至下完 */
+const preloaded = new Set();
+grid.addEventListener('pointerdown', (ev) => {
+  const btn = ev.target.closest('.card__btn');
+  if (!btn) return;
+  const char = CHARACTERS.find((c) => c.id === btn.dataset.id);
+  if (!char || preloaded.has(char.id)) return;
+  preloaded.add(char.id);
+  const probe = new Image();
+  probe.decoding = 'async';
+  probe.src = sourceOf(char.detail);
 });
 
 modalClose.addEventListener('click', closeModal);
